@@ -1,9 +1,19 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt.guard';
 import { WalletsService } from './wallets.service';
 import { type Request } from 'express';
 import { WalletTopupDto } from './dto/wallet-topup.dto';
 import { TransferDto } from './dto/transfer.dto';
+import { isUUID } from 'class-validator';
 
 @Controller('wallet')
 @UseGuards(JwtAuthGuard)
@@ -23,8 +33,16 @@ export class WalletsController {
   }
 
   @Post('transfer')
-  transferMoney(@Req() req: Request, @Body() dto: TransferDto) {
+  transferMoney(
+    @Req() req: Request,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body() dto: TransferDto,
+  ) {
+    if (!idempotencyKey || !isUUID(idempotencyKey)) {
+      throw new BadRequestException('Idempotency-Key header must be a UUID');
+    }
+
     const user = req.user as { id: string };
-    return this.walletService.transfer(user.id, dto.recipientEmail, dto.amount);
+    return this.walletService.transfer(user.id, idempotencyKey, dto);
   }
 }

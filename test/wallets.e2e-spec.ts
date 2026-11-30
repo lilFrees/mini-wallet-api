@@ -4,6 +4,7 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import request from 'supertest';
+import { randomUUID } from 'crypto';
 
 jest.setTimeout(30_000);
 
@@ -65,10 +66,16 @@ describe('Wallet (e2e)', () => {
     return (res.body as { balance: number }).balance;
   }
 
-  function transfer(token: string, recipientEmail: string, amount: number) {
+  function transfer(
+    token: string,
+    recipientEmail: string,
+    amount: number,
+    idempotencyKey: string = randomUUID(),
+  ) {
     return request(server)
       .post('/wallet/transfer')
       .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', idempotencyKey)
       .send({ recipientEmail, amount });
   }
 
@@ -142,4 +149,8 @@ describe('Wallet (e2e)', () => {
 
     expect((await getBalance(alice)) + (await getBalance(bob))).toBe(100_000);
   });
+
+  it('requests fail if there is no idempotency key', async () => {});
+
+  it("idempotency keys caches the responses and doesn' transfer twice", async () => {});
 });
