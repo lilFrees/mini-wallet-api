@@ -1,10 +1,10 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { randomUUID } from 'crypto';
+import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
-import request from 'supertest';
-import { randomUUID } from 'crypto';
 
 jest.setTimeout(30_000);
 
@@ -51,6 +51,7 @@ describe('Wallet (e2e)', () => {
       await request(server)
         .post('/wallet/topup')
         .set('Authorization', `Bearer ${token}`)
+        .set('Idempotency-Key', crypto.randomUUID())
         .send({ amount: topupAmount })
         .expect(201);
     }
@@ -83,7 +84,9 @@ describe('Wallet (e2e)', () => {
     const alice = await createUser('alice@test.com', 5_000);
     const bob = await createUser('bob@test.com');
 
-    await transfer(alice, 'bob@test.com', 2_000).expect(201);
+    await transfer(alice, 'bob@test.com', 2_000, crypto.randomUUID()).expect(
+      201,
+    );
 
     expect(await getBalance(alice)).toBe(3_000);
     expect(await getBalance(bob)).toBe(2_000);
@@ -150,7 +153,29 @@ describe('Wallet (e2e)', () => {
     expect((await getBalance(alice)) + (await getBalance(bob))).toBe(100_000);
   });
 
-  it('requests fail if there is no idempotency key', async () => {});
+  it('requests fail if there is no idempotency key', async () => {
+    const alice = await createUser('alice@gmail.com', 200);
+    await createUser('bob@mail.com');
 
-  it("idempotency keys caches the responses and doesn' transfer twice", async () => {});
+    await request(server)
+      .post('/wallet/transfer')
+      .set('Authorization', `Bearer ${alice}`)
+      .send({ recipientEmail: 'bob@mail.com', amount: 150 })
+      .expect(400);
+  });
+
+  it("idempotency keys caches the responses and doesn't transfer twice", async () => {
+    const alice = await createUser('alice@gmail.com');
+    const bob = await createUser('bob@gmail.com', 200);
+
+    const key = randomUUID();
+
+    const req1 = await transfer(bob, 'alice@gmail.com', 200, key).expect(201);
+    const req2 = await transfer(bob, 'alice@gmail.com', 200, key).expect(201);
+
+    expect(req1.body).toEqual(req2.body);
+
+    expect(await getBalance(alice)).toBe(200);
+    expect(await getBalance(bob)).toBe(0);
+  });
 });

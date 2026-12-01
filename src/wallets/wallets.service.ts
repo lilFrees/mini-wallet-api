@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
-  UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
@@ -10,8 +9,7 @@ import { Transaction } from '../transactions/entities/transaction.entity';
 import { TransactionType } from '../transactions/transaction.enums';
 import { Wallet } from './entities/wallet.entity';
 import { TransferDto } from './dto/transfer.dto';
-import { createHash } from 'crypto';
-import { IdempotencyKey } from '../idempotency/idempotency-key.entity';
+import { withIdempotency } from '../idempotency/idempotency';
 
 @Injectable()
 export class WalletsService {
@@ -28,88 +26,75 @@ export class WalletsService {
     return wallet;
   }
 
-  topup(userId: string, amount: number) {
-    return this.dataSource.transaction(async (manager) => {
-      const wallet = await manager.findOne(Wallet, { where: { userId } });
-
-      if (!wallet) {
-        throw new NotFoundException('Wallet not found');
-      }
-
-      await manager.increment(Wallet, { id: wallet.id }, 'balance', amount);
-
-      const record = manager.create(Transaction, {
-        fromWalletId: null,
-        toWalletId: wallet.id,
-        type: TransactionType.TOPUP,
-        amount,
-      });
-
-      await manager.save(record);
-
-      const updated = await manager.findOneByOrFail(Wallet, { id: wallet?.id });
-
-      return { balance: updated.balance, transaction: record };
-    });
+  topup(userId: string, amount: number, idempotencyKey: string) {
+    return this.dataSource.transaction(async (manager) =>
+      withIdempotency(
+        manager,
+        {
+          key: idempotencyKey,
+          operation: 'topup',
+          request: { userId, amount },
+          userId,
+        },
+        () => this.executeTopup(manager, userId, amount),
+      ),
+    );
   }
 
   transfer(userId: string, idempotencyKey: string, dto: TransferDto) {
-    const recipientEmail = dto.recipientEmail.toLocaleLowerCase().trim();
-    const requestHash = createHash('sha256')
-      .update(JSON.stringify({ recipientEmail, amount: dto.amount }))
-      .digest('hex');
+    const recipientEmail = dto.recipientEmail.toLowerCase().trim();
 
-    return this.dataSource.transaction(async (manager) => {
-      const claimed: unknown[] = await manager.query(
-        `INSERT INTO idempotency_keys (user_id, key, request_hash)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (user_id, key) DO NOTHING
-         RETURNING key`,
-        [userId, idempotencyKey, requestHash],
-      );
-
-      if (claimed.length === 0) {
-        const existing = await manager.findOneByOrFail(IdempotencyKey, {
+    return this.dataSource.transaction((manager) =>
+      withIdempotency(
+        manager,
+        {
           userId,
           key: idempotencyKey,
-        });
-
-        if (existing.requestHash !== requestHash) {
-          throw new UnprocessableEntityException(
-            'Idempotency-Key was already used with a different request',
-          );
-        }
-        return existing.response;
-      }
-
-      const result = await this.executeTransfer(
-        manager,
-        userId,
-        recipientEmail,
-        dto.amount,
-      );
-
-      await manager.update(
-        IdempotencyKey,
-        { userId, key: idempotencyKey },
-        { response: result },
-      );
-
-      return result;
-    });
+          operation: 'transfer',
+          request: { recipientEmail, amount: dto.amount },
+        },
+        () => this.executeTransfer(manager, userId, recipientEmail, dto.amount),
+      ),
+    );
   }
 
+  private async executeTopup(
+    manager: EntityManager,
+    userId: string,
+    amount: number,
+  ) {
+    const wallet = await manager.findOne(Wallet, { where: { userId } });
+
+    if (!wallet) {
+      throw new NotFoundException('Wallet not found');
+    }
+
+    await manager.increment(Wallet, { id: wallet.id }, 'balance', amount);
+
+    const record = manager.create(Transaction, {
+      fromWalletId: null,
+      toWalletId: wallet.id,
+      type: TransactionType.TOPUP,
+      amount,
+    });
+
+    await manager.save(record);
+
+    const updated = await manager.findOneByOrFail(Wallet, { id: wallet?.id });
+
+    return { balance: updated.balance, transaction: record };
+  }
+
+  // Expects recipientEmail to be normalized already (see transfer()).
   private async executeTransfer(
     manager: EntityManager,
     userId: string,
-    toEmail: string,
+    recipientEmail: string,
     amount: number,
   ) {
-    const email = toEmail.toLowerCase().trim();
-
     const fromWallet = await manager.findOne(Wallet, { where: { userId } });
     const toWallet = await manager.findOne(Wallet, {
-      where: { user: { email } },
+      where: { user: { email: recipientEmail } },
     });
 
     if (!fromWallet) {

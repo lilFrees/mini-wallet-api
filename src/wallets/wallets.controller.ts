@@ -27,9 +27,17 @@ export class WalletsController {
   }
 
   @Post('topup')
-  topupWallet(@Req() req: Request, @Body() dto: WalletTopupDto) {
+  topupWallet(
+    @Req() req: Request,
+    @Body() dto: WalletTopupDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+  ) {
+    if (!idempotencyKey || !isUUID(idempotencyKey)) {
+      throw new BadRequestException('Idempotency-Key header must be a UUID');
+    }
+
     const user = req.user as { id: string };
-    return this.walletService.topup(user.id, dto.amount);
+    return this.walletService.topup(user.id, dto.amount, idempotencyKey);
   }
 
   @Post('transfer')
