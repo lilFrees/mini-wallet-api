@@ -178,4 +178,36 @@ describe('Wallet (e2e)', () => {
     expect(await getBalance(alice)).toBe(200);
     expect(await getBalance(bob)).toBe(0);
   });
+
+  it('same idempotency keys work with 2 different users', async () => {
+    const alice = await createUser('alice@gmail.com', 200);
+    const bob = await createUser('bob@gmail.com', 400);
+
+    const key = randomUUID();
+
+    await request(server)
+      .post('/wallet/topup')
+      .send({ amount: 200 })
+      .set('Authorization', `Bearer ${alice}`)
+      .set('Idempotency-Key', key)
+      .expect(201);
+
+    await request(server)
+      .post('/wallet/topup')
+      .send({ amount: 200 })
+      .set('Authorization', `Bearer ${bob}`)
+      .set('Idempotency-Key', key)
+      .expect(201);
+  });
+
+  it('failed requests can reuse the same idempotency key', async () => {
+    const alice = await createUser('alice@gmail.com', 20);
+    await createUser('bob@gmail.com', 100);
+
+    const key = randomUUID();
+
+    await transfer(alice, 'bob@gmail.com', 100, key).expect(400);
+
+    await transfer(alice, 'bob@gmail.com', 20, key).expect(201);
+  });
 });
