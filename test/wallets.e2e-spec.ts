@@ -162,6 +162,8 @@ describe('Wallet (e2e)', () => {
       .set('Authorization', `Bearer ${alice}`)
       .send({ recipientEmail: 'bob@mail.com', amount: 150 })
       .expect(400);
+
+    expect(await getBalance(alice)).toBe(200);
   });
 
   it("idempotency keys caches the responses and doesn't transfer twice", async () => {
@@ -209,5 +211,12 @@ describe('Wallet (e2e)', () => {
     await transfer(alice, 'bob@gmail.com', 100, key).expect(400);
 
     await transfer(alice, 'bob@gmail.com', 20, key).expect(201);
+  });
+
+  it('rejects an Idempotency-Key that is not a uuid', async () => {
+    const alice = await createUser('alice@gmail.com', 200);
+    await createUser('bob@gmail.com');
+
+    await transfer(alice, 'bob@gmail.com', 150, 'not-a-uuid').expect(400);
   });
 });
