@@ -14,7 +14,8 @@ export class AuthService {
     private usersService: UsersService,
   ) {}
 
-  async signup({ email, name, password }: SignupDto) {
+  async signup({ email: rawEmail, name, password }: SignupDto) {
+    const email = rawEmail.toLowerCase().trim();
     const user = await this.usersService.findByEmail(email);
 
     if (user) {
@@ -31,7 +32,8 @@ export class AuthService {
     return { access: this.signToken(newUser) };
   }
 
-  async validateUser({ email, password }: LoginDto) {
+  async validateUser({ email: rawEmail, password }: LoginDto) {
+    const email = rawEmail.toLowerCase().trim();
     const user = await this.usersService.findByEmail(email);
 
     if (!user) {

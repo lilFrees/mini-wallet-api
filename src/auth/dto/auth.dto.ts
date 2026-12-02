@@ -1,13 +1,5 @@
 import { IsEmail, IsString, MinLength } from 'class-validator';
 
-export class AuthPayloadDto {
-  @IsString()
-  username!: string;
-
-  @IsString()
-  password!: string;
-}
-
 export class LoginDto {
   @IsEmail()
   email!: string;
