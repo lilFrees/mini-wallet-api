@@ -49,6 +49,6 @@ export class Transaction {
   @Column({ type: 'bigint', transformer: bigintToNumber })
   amount!: number;
 
-  @CreateDateColumn({ type: 'timestamptz' })
+  @CreateDateColumn({ type: 'timestamptz', precision: 3 })
   createdAt!: Date;
 }

@@ -219,4 +219,40 @@ describe('Wallet (e2e)', () => {
 
     await transfer(alice, 'bob@gmail.com', 150, 'not-a-uuid').expect(400);
   });
+
+  it('pages through history without gaps or duplicates', async () => {
+    const alice = await createUser('alice@gmail.com');
+    await Promise.all(
+      Array.from({ length: 25 }, () =>
+        request(server)
+          .post('/wallets/topup')
+          .set('Authorization', `Bearer ${alice}`)
+          .set('Idempotency-Key', randomUUID())
+          .send({ amount: 20 })
+          .expect(201),
+      ),
+    );
+
+    const seen: string[] = [];
+    const pageSizes: number[] = [];
+    let cursor: string | null = null;
+
+    do {
+      const res = await request(server)
+        .get('/transactions')
+        .set('Authorization', `Bearer ${alice}`)
+        .query(cursor ? { limit: 10, cursor } : { limit: 10 })
+        .expect(200);
+      const body = res.body as {
+        items: { id: string }[];
+        nextCursor: string | null;
+      };
+      pageSizes.push(body.items.length);
+      seen.push(...body.items.map((t) => t.id));
+      cursor = body.nextCursor;
+    } while (cursor);
+
+    expect(pageSizes).toEqual([10, 10, 5]);
+    expect(new Set(seen).size).toBe(25);
+  });
 });
