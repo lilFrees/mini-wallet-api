@@ -52,11 +52,16 @@ export class TransactionsService {
 
     const qb = this.transactions
       .createQueryBuilder('t')
-      .where('(t.id = :transactionId', { transactionId })
+      .where('t.id = :transactionId', { transactionId })
       .andWhere('(t.toWalletId = :walletId OR t.fromWalletId = :walletId))', {
         walletId: wallet.id,
       });
 
-    return await qb.getOne();
+    const transaction = await qb.getOne();
+    if (!transaction) {
+      throw new NotFoundException('Transaction not found');
+    }
+
+    return transaction;
   }
 }

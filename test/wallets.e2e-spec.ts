@@ -255,4 +255,103 @@ describe('Wallet (e2e)', () => {
     expect(pageSizes).toEqual([10, 10, 5]);
     expect(new Set(seen).size).toBe(25);
   });
+
+  describe('GET /transactions/:id', () => {
+    interface TransactionBody {
+      id: string;
+      type: string;
+      amount: number;
+      fromWalletId: string | null;
+      toWalletId: string;
+    }
+
+    function getTransaction(token: string, id: string) {
+      return request(server)
+        .get(`/transactions/${id}`)
+        .set('Authorization', `Bearer ${token}`);
+    }
+
+    // Makes a transfer and returns the transaction from its response
+    async function transferAndGetTransaction(
+      token: string,
+      recipientEmail: string,
+      amount: number,
+    ) {
+      const res = await transfer(token, recipientEmail, amount).expect(201);
+      return (res.body as { transaction: TransactionBody }).transaction;
+    }
+
+    it('returns a transfer to its sender', async () => {
+      const alice = await createUser('alice@test.com', 1_000);
+      await createUser('bob@test.com');
+      const tx = await transferAndGetTransaction(alice, 'bob@test.com', 300);
+
+      const res = await getTransaction(alice, tx.id).expect(200);
+
+      expect(res.body).toEqual(tx);
+      expect(res.body).toMatchObject({ type: 'transfer', amount: 300 });
+    });
+
+    it('returns a transfer to its recipient', async () => {
+      const alice = await createUser('alice@test.com', 1_000);
+      const bob = await createUser('bob@test.com');
+      const tx = await transferAndGetTransaction(alice, 'bob@test.com', 300);
+
+      const res = await getTransaction(bob, tx.id).expect(200);
+
+      expect(res.body).toEqual(tx);
+    });
+
+    it('returns a top-up to its owner', async () => {
+      const alice = await createUser('alice@test.com');
+      const topup = await request(server)
+        .post('/wallet/topup')
+        .set('Authorization', `Bearer ${alice}`)
+        .set('Idempotency-Key', randomUUID())
+        .send({ amount: 500 })
+        .expect(201);
+      const tx = (topup.body as { transaction: TransactionBody }).transaction;
+
+      const res = await getTransaction(alice, tx.id).expect(200);
+
+      expect(res.body).toMatchObject({
+        id: tx.id,
+        type: 'topup',
+        amount: 500,
+        fromWalletId: null,
+      });
+    });
+
+    it("returns 404 for someone else's transaction", async () => {
+      const alice = await createUser('alice@test.com', 1_000);
+      await createUser('bob@test.com');
+      const carol = await createUser('carol@test.com');
+      const tx = await transferAndGetTransaction(alice, 'bob@test.com', 300);
+
+      await getTransaction(carol, tx.id).expect(404);
+    });
+
+    it("can't tell someone else's transaction from a missing one", async () => {
+      const alice = await createUser('alice@test.com', 1_000);
+      await createUser('bob@test.com');
+      const carol = await createUser('carol@test.com');
+      const tx = await transferAndGetTransaction(alice, 'bob@test.com', 300);
+
+      const someoneElses = await getTransaction(carol, tx.id).expect(404);
+      const missing = await getTransaction(carol, randomUUID()).expect(404);
+
+      // Identical responses, so an outsider learns nothing about which ids exist
+      expect(someoneElses.body).toEqual(missing.body);
+    });
+
+    it('returns 400 for an id that is not a UUID', async () => {
+      const alice = await createUser('alice@test.com');
+
+      await getTransaction(alice, 'not-a-uuid').expect(400);
+    });
+
+    it('returns 401 without a token', async () => {
+      await request(server).get(`/transactions/${randomUUID()}`).expect(401);
+    });
+  });
 });

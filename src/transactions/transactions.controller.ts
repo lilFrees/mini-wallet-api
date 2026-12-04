@@ -3,7 +3,9 @@ import {
   Controller,
   DefaultValuePipe,
   Get,
+  Param,
   ParseIntPipe,
+  ParseUUIDPipe,
   Query,
   Req,
   UseGuards,
@@ -29,5 +31,11 @@ export class TransactionsController {
 
     const user = req.user as { id: string };
     return this.transactionsService.list(user.id, limit, cursor);
+  }
+
+  @Get('/:id')
+  getTransaction(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    const user = req.user as { id: string };
+    return this.transactionsService.getTransaction(user.id, id);
   }
 }
